@@ -1,11 +1,13 @@
 
 import { useEffect, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useExchange } from '../context/ExchangeContext';
 
 const API_URL = 'https://q9oknrc444.execute-api.us-east-1.amazonaws.com';
 
 function Wishlist() {
+  const navigate = useNavigate();
+
   const {
     activeExchange,
     exchanges,
@@ -91,7 +93,12 @@ function Wishlist() {
     return () => {
       cancelled = true;
     };
-  }, [exchange?.id, getAuthHeaders, updateExchanges, setActiveExchange]);
+  }, [
+    exchange?.id,
+    getAuthHeaders,
+    updateExchanges,
+    setActiveExchange
+  ]);
 
   if (!exchange) {
     return <Navigate to="/create-exchange" replace />;
@@ -104,7 +111,7 @@ function Wishlist() {
   );
 
   const participantName =
-    participant?.name || activeExchangeData.organizer;
+    participant?.name || currentParticipant || activeExchangeData.organizer;
 
   async function saveWishlist(updatedWishlist) {
     setSaving(true);
@@ -130,11 +137,12 @@ function Wishlist() {
       }
 
       setMyWishlist(updatedWishlist);
-
       return true;
+
     } catch (err) {
       setError(err.message);
       return false;
+
     } finally {
       setSaving(false);
     }
@@ -162,6 +170,14 @@ function Wishlist() {
     );
 
     await saveWishlist(updatedWishlist);
+  }
+
+  function skipWishlist() {
+    navigate('/dashboard', { replace: true });
+  }
+
+  function continueToDashboard() {
+    navigate('/dashboard', { replace: true });
   }
 
   if (loading) {
@@ -206,6 +222,10 @@ function Wishlist() {
         <p>
           Hello, <strong>{participantName}</strong>!
           Add the gifts you would love to receive.
+        </p>
+
+        <p>
+          You can add your gift ideas now or skip and add them later.
         </p>
       </div>
 
@@ -267,6 +287,26 @@ function Wishlist() {
           </div>
         )}
       </section>
+
+      <div className="wishlist-actions">
+        <button
+          type="button"
+          className="primary-button"
+          onClick={continueToDashboard}
+          disabled={saving}
+        >
+          Continue to Dashboard →
+        </button>
+
+        <button
+          type="button"
+          className="nav-button"
+          onClick={skipWishlist}
+          disabled={saving}
+        >
+          Skip for now
+        </button>
+      </div>
 
       <div className="wishlist-note">
         <span>🔒</span>

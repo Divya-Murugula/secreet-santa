@@ -45,9 +45,13 @@ function JoinExchange() {
         return;
       }
 
-      navigate('/dashboard');
+      // Open Wishlist immediately after joining
+      navigate('/wishlist', { replace: true });
+
     } catch (error) {
-      setMessage(error.message || 'Unable to join the exchange. Please try again.');
+      setMessage(
+        error.message || 'Unable to join the exchange. Please try again.'
+      );
     } finally {
       setLoading(false);
     }
