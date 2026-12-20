@@ -13,27 +13,44 @@ function JoinExchange() {
   });
 
   const [message, setMessage] = useState('');
+  const [loading, setLoading] = useState(false);
 
   function handleChange(e) {
+    const { name, value } = e.target;
+
     setForm({
       ...form,
-      [e.target.name]: e.target.value
+      [name]: name === 'code'
+        ? value.toUpperCase().replace(/[^A-Z0-9]/g, '')
+        : value
     });
 
     setMessage('');
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
 
-    const result = joinExchange(form.name, form.code);
+    setLoading(true);
+    setMessage('');
 
-    if (!result.success) {
-      setMessage(result.error);
-      return;
+    try {
+      const result = await joinExchange(
+        form.name.trim(),
+        form.code.trim().toUpperCase()
+      );
+
+      if (!result.success) {
+        setMessage(result.error);
+        return;
+      }
+
+      navigate('/dashboard');
+    } catch (error) {
+      setMessage(error.message || 'Unable to join the exchange. Please try again.');
+    } finally {
+      setLoading(false);
     }
-
-    navigate('/dashboard');
   }
 
   return (
@@ -72,10 +89,11 @@ function JoinExchange() {
             type="text"
             name="code"
             className="code-input"
-            placeholder="e.g. XMAS25"
+            placeholder="Enter 8-character code"
             value={form.code}
             onChange={handleChange}
-            maxLength={6}
+            maxLength={8}
+            minLength={8}
             required
           />
 
@@ -83,8 +101,12 @@ function JoinExchange() {
             <p className="error-message">{message}</p>
           )}
 
-          <button type="submit" className="primary-button full-button">
-            Join the Celebration →
+          <button
+            type="submit"
+            className="primary-button full-button"
+            disabled={loading}
+          >
+            {loading ? 'Joining...' : 'Join the Celebration →'}
           </button>
         </form>
       </div>

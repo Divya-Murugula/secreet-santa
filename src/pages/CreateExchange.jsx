@@ -15,6 +15,8 @@ function CreateExchange() {
 
   const [createdExchange, setCreatedExchange] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   function handleChange(e) {
     setForm({
@@ -23,18 +25,33 @@ function CreateExchange() {
     });
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
 
-    const exchange = createExchange(form);
-    setCreatedExchange(exchange);
+    setLoading(true);
+    setError('');
 
-    setForm({
-      groupName: '',
-      organizer: '',
-      budget: '',
-      date: ''
-    });
+    try {
+      const exchange = await createExchange(form);
+
+      setCreatedExchange({
+        ...exchange,
+        participants: exchange.participants || []
+      });
+
+      setForm({
+        groupName: '',
+        organizer: '',
+        budget: '',
+        date: ''
+      });
+
+    } catch (err) {
+      console.error('Create exchange error:', err);
+      setError(err.message || 'Unable to create exchange. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function copyCode() {
@@ -52,7 +69,10 @@ function CreateExchange() {
       <main className="form-page">
         <div className="form-card success-card">
           <div className="form-emoji">🎉</div>
-          <span className="form-eyebrow">YOUR EXCHANGE IS READY</span>
+
+          <span className="form-eyebrow">
+            YOUR EXCHANGE IS READY
+          </span>
 
           <h2>It's time to celebrate!</h2>
 
@@ -65,10 +85,7 @@ function CreateExchange() {
             <span>YOUR INVITATION CODE</span>
             <strong>{createdExchange.code}</strong>
 
-            <button
-              className="copy-button"
-              onClick={copyCode}
-            >
+            <button className="copy-button" onClick={copyCode}>
               {copied ? '✓ Copied!' : 'Copy Code'}
             </button>
           </div>
@@ -76,7 +93,7 @@ function CreateExchange() {
           <div className="exchange-info">
             <p>🎁 Budget: ₹{createdExchange.budget}</p>
             <p>📅 Date: {createdExchange.date}</p>
-            <p>👥 Participants: {createdExchange.participants.length}</p>
+            <p>👥 Participants: {createdExchange.participants?.length ?? 0}</p>
           </div>
 
           <Link to="/" className="primary-button full-button">
@@ -95,7 +112,10 @@ function CreateExchange() {
         </Link>
 
         <div className="form-emoji">🎄</div>
-        <span className="form-eyebrow">LET THE MAGIC BEGIN</span>
+
+        <span className="form-eyebrow">
+          LET THE MAGIC BEGIN
+        </span>
 
         <h2>Create your exchange</h2>
 
@@ -148,8 +168,16 @@ function CreateExchange() {
             required
           />
 
-          <button type="submit" className="primary-button full-button">
-            Create My Exchange →
+          {error && (
+            <p className="error-message">{error}</p>
+          )}
+
+          <button
+            type="submit"
+            className="primary-button full-button"
+            disabled={loading}
+          >
+            {loading ? 'Creating Exchange...' : 'Create My Exchange →'}
           </button>
         </form>
       </div>

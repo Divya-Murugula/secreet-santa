@@ -1,4 +1,5 @@
 
+import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useExchange } from '../context/ExchangeContext';
 
@@ -6,24 +7,54 @@ function MyAssignment() {
   const {
     activeExchange,
     exchanges,
-    currentParticipant
+    currentParticipant,
+    getMyAssignment
   } = useExchange();
 
   const exchange = activeExchange || exchanges[exchanges.length - 1];
+
+  const [receiver, setReceiver] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadAssignment() {
+      if (!exchange || !currentParticipant) {
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const result = await getMyAssignment();
+
+        if (!cancelled) {
+          setReceiver(result.assignedTo);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message || 'Unable to load your assignment.');
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadAssignment();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [exchange?.id, currentParticipant, getMyAssignment]);
 
   if (!exchange) {
     return <Navigate to="/create-exchange" replace />;
   }
 
-  const participant = exchange.participants.find(
-    person => person.name === currentParticipant
-  );
-
-  const participantName = participant
-    ? participant.name
-    : exchange.organizer;
-
-  const receiver = exchange.assignments?.[participantName];
+  const participantName = currentParticipant || exchange.organizer;
 
   return (
     <main className="assignment-page">
@@ -34,7 +65,9 @@ function MyAssignment() {
 
         <div className="form-emoji">🎅</div>
 
-        <span className="form-eyebrow">YOUR SECRET SANTA REVEAL</span>
+        <span className="form-eyebrow">
+          YOUR SECRET SANTA REVEAL
+        </span>
 
         <h1>My Assignment</h1>
 
@@ -43,30 +76,38 @@ function MyAssignment() {
           Your Secret Santa surprise awaits.
         </p>
 
-        {!exchange.assignments ? (
+        {loading ? (
           <div className="assignment-empty">
-            <span>🎁</span>
-            <h2>Not yet!</h2>
-            <p>The organizer hasn't generated the Secret Santa draw yet.</p>
-            <Link to="/secret-draw" className="primary-button">
-              Go to Secret Draw
-            </Link>
+            <p>Loading your assignment...</p>
+          </div>
+        ) : error ? (
+          <div className="assignment-empty">
+            <h2>Assignment unavailable</h2>
+            <p>{error}</p>
           </div>
         ) : receiver ? (
           <div className="assignment-reveal">
             <p>YOU ARE THE SECRET SANTA FOR</p>
-            <div className="receiver-name">{receiver}</div>
+
+            <div className="receiver-name">
+              {receiver}
+            </div>
+
             <span className="gift-emoji">🎁</span>
+
             <p className="secret-message">
               Keep it a secret! Make their celebration special.
             </p>
           </div>
         ) : (
           <div className="assignment-empty">
-            <h2>Assignment unavailable</h2>
-            <p>Please check that you have joined this exchange.</p>
-            <Link to="/dashboard" className="primary-button">
-              Back to Dashboard
+            <span>🎁</span>
+            <h2>Not yet!</h2>
+            <p>
+              The organizer hasn't generated the Secret Santa draw yet.
+            </p>
+            <Link to="/secret-draw" className="primary-button">
+              Go to Secret Draw
             </Link>
           </div>
         )}

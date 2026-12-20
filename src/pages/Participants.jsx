@@ -1,17 +1,93 @@
 
+import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useExchange } from '../context/ExchangeContext';
 
+const API_URL = 'https://q9oknrc444.execute-api.us-east-1.amazonaws.com';
+
 function Participants() {
-  const { activeExchange, exchanges } = useExchange();
+  const {
+    activeExchange,
+    exchanges,
+    updateExchanges,
+    setActiveExchange
+  } = useExchange();
 
   const exchange = activeExchange || exchanges[exchanges.length - 1];
+
+  const [participants, setParticipants] = useState(
+    exchange?.participants || []
+  );
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!exchange?.id) {
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+
+    async function fetchParticipants() {
+      try {
+        const response = await fetch(
+          `${API_URL}/exchanges/${exchange.id}`
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+          throw new Error(result.message || 'Failed to load participants');
+        }
+
+        const saved = {
+          id: result.exchangeId,
+          groupName: result.name,
+          organizer: result.organizer,
+          budget: Number(result.budget),
+          date: result.exchangeDate,
+          code: result.code,
+          restrictedPairs: result.restrictedPairs || [],
+          assignments: result.assignments || null,
+          participants: result.participants || []
+        };
+
+        if (!cancelled) {
+          setParticipants(saved.participants);
+          setError('');
+
+          updateExchanges([
+            ...exchanges.filter(item => item.id !== saved.id),
+            saved
+          ]);
+
+          setActiveExchange(saved);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    fetchParticipants();
+
+    const interval = setInterval(fetchParticipants, 10000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [exchange?.id]);
 
   if (!exchange) {
     return <Navigate to="/create-exchange" replace />;
   }
-
-  const participants = exchange.participants || [];
 
   return (
     <main className="participants-page">
@@ -48,7 +124,11 @@ function Participants() {
           <span>{participants.length} joined</span>
         </div>
 
-        {participants.length === 0 ? (
+        {loading ? (
+          <p>Loading participants...</p>
+        ) : error ? (
+          <p className="error-message">{error}</p>
+        ) : participants.length === 0 ? (
           <div className="empty-participants">
             <span>🎄</span>
             <h3>No participants yet</h3>
@@ -57,7 +137,10 @@ function Participants() {
         ) : (
           <div className="participant-list">
             {participants.map((person, index) => (
-              <div className="participant-item" key={`${person.name}-${index}`}>
+              <div
+                className="participant-item"
+                key={`${person.name}-${index}`}
+              >
                 <div className="participant-avatar">
                   {person.name.charAt(0).toUpperCase()}
                 </div>
@@ -72,7 +155,9 @@ function Participants() {
                 </div>
 
                 {person.name === exchange.organizer && (
-                  <span className="organizer-badge">Organizer</span>
+                  <span className="organizer-badge">
+                    Organizer
+                  </span>
                 )}
               </div>
             ))}

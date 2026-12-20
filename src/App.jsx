@@ -1,13 +1,14 @@
 
 import { Routes, Route } from 'react-router-dom';
 import { useAuth } from 'react-oidc-context';
-import { useEffect } from 'react';
+//import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 
 import CreateExchange from './pages/CreateExchange';
-import JoinExchange from './pages/JoinExchange';
+import JoinExchange from './pages/JoinExchange.jsx';
 import Dashboard from './pages/Dashboard';
 import Participants from './pages/Participants';
 import Wishlist from './pages/Wishlist';
@@ -15,15 +16,34 @@ import SecretDraw from './pages/SecretDraw';
 import MyAssignment from './pages/MyAssignment';
 import Home from './pages/Home';
 
-// Protect pages that require authentication
 function ProtectedRoute({ children }) {
   const auth = useAuth();
+  const redirectStarted = useRef(false);
 
   useEffect(() => {
-    if (!auth.isLoading && !auth.isAuthenticated) {
-      auth.signinRedirect();
+    if (auth.isLoading || auth.isAuthenticated) {
+      redirectStarted.current = false;
+      return;
     }
-  }, [auth.isLoading, auth.isAuthenticated, auth]);
+
+    if (!redirectStarted.current) {
+      redirectStarted.current = true;
+
+      auth.signinRedirect({
+        state: {
+          returnTo:
+            window.location.pathname + window.location.search
+        }
+      }).catch((error) => {
+        redirectStarted.current = false;
+        console.error('Sign-in redirect failed:', error);
+      });
+    }
+  }, [
+    auth.isLoading,
+    auth.isAuthenticated,
+    auth.signinRedirect
+  ]);
 
   if (auth.isLoading) {
     return <div className="loading">Checking authentication...</div>;
@@ -37,6 +57,9 @@ function ProtectedRoute({ children }) {
 }
 
 function App() {
+  console.log('APP COMPONENT LOADED');
+  console.log('CURRENT PATH:', window.location.pathname);
+  console.log('APP PATH:', window.location.pathname);
   return (
     <div className="app">
       <Navbar />
@@ -65,13 +88,18 @@ function App() {
         />
 
         <Route
+         path="/test"
+         element={<h1>TEST ROUTE WORKING</h1>}
+        />
+
+        <Route
           path="/dashboard"
           element={
             <ProtectedRoute>
               <Dashboard />
             </ProtectedRoute>
           }
-        />
+        /> 
 
         <Route
           path="/participants"
