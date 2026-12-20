@@ -11,7 +11,7 @@ import './style.css';
 const cognitoAuthConfig = {
   authority: 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Wgd2ySadr',
   client_id: '6cglvgeopu9h138kprldmod8kd',
-  redirect_uri: 'https://secreet-santa.amplify.app/',
+  redirect_uri: window.location.origin + '/',
   response_type: 'code',
   scope: 'phone openid email'
 };
