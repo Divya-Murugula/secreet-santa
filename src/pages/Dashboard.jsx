@@ -11,16 +11,17 @@ function Dashboard() {
     exchanges,
     currentParticipant,
     updateExchanges,
-    setActiveExchange
+    setActiveExchange,
+    getAuthHeaders
   } = useExchange();
 
-  // Restore the exchange ID even if React state is empty.
   const exchangeId =
     activeExchange?.id ||
     localStorage.getItem('activeExchangeId') ||
     exchanges[exchanges.length - 1]?.id;
 
   const [exchange, setExchange] = useState(activeExchange || null);
+  const [isOrganizer, setIsOrganizer] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -38,15 +39,17 @@ function Dashboard() {
         setError('');
 
         const response = await fetch(
-          `${API_URL}/exchanges/${exchangeId}`
+          `${API_URL}/exchanges/${encodeURIComponent(exchangeId)}`,
+          {
+            method: 'GET',
+            headers: getAuthHeaders()
+          }
         );
 
         const result = await response.json();
 
         if (!response.ok) {
-          throw new Error(
-            result.message || 'Failed to fetch exchange'
-          );
+          throw new Error(result.message || 'Failed to fetch exchange');
         }
 
         const saved = {
@@ -59,11 +62,15 @@ function Dashboard() {
           restrictedPairs: result.restrictedPairs || [],
           assignments: null,
           drawGenerated: Boolean(result.drawGenerated),
-          participants: result.participants || []
+          participants: result.participants || [],
+          myWishlist: result.myWishlist || [],
+          assignedTo: result.assignedTo || null,
+          assignedWishlist: result.assignedWishlist || []
         };
 
         if (!cancelled) {
           setExchange(saved);
+          setIsOrganizer(result.isOrganizer === true);
           setActiveExchange(saved);
 
           const existing = JSON.parse(
@@ -93,7 +100,7 @@ function Dashboard() {
     return () => {
       cancelled = true;
     };
-  }, [exchangeId]);
+  }, [exchangeId, getAuthHeaders, setActiveExchange, updateExchanges]);
 
   if (loading) {
     return (
@@ -140,12 +147,14 @@ function Dashboard() {
       description: 'Add and manage your gift preferences.',
       path: '/wishlist'
     },
-    {
-      icon: '🎲',
-      title: 'Secret Draw',
-      description: 'Generate Secret Santa assignments.',
-      path: '/secret-draw'
-    },
+    ...(isOrganizer
+      ? [{
+          icon: '🎲',
+          title: 'Secret Draw',
+          description: 'Generate Secret Santa assignments.',
+          path: '/secret-draw'
+        }]
+      : []),
     {
       icon: '🎁',
       title: 'My Assignment',

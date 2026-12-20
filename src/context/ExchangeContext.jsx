@@ -3,8 +3,11 @@ import {
   createContext,
   useContext,
   useEffect,
-  useState
+  useState,
+  useCallback
 } from 'react';
+
+import { useAuth } from 'react-oidc-context';
 
 import {
   loadExchanges,
@@ -13,9 +16,13 @@ import {
 
 const ExchangeContext = createContext();
 
-const API_URL = 'https://q9oknrc444.execute-api.us-east-1.amazonaws.com';
+const API_URL =
+  'https://q9oknrc444.execute-api.us-east-1.amazonaws.com';
 
 export function ExchangeProvider({ children }) {
+  const auth = useAuth();
+  const accessToken = auth.user?.access_token;
+
   const [exchanges, setExchanges] = useState(loadExchanges);
 
   const [activeExchange, setActiveExchange] = useState(() => {
@@ -30,12 +37,137 @@ export function ExchangeProvider({ children }) {
     () => localStorage.getItem('currentParticipant') || ''
   );
 
-  const [participantToken, setParticipantToken] = useState(
-    () => localStorage.getItem('participantToken') || ''
-  );
+  const [isOrganizer, setIsOrganizer] = useState(false);
 
+  // Remove old authentication token from previous version
   useEffect(() => {
-    if (activeExchange) {
+    localStorage.removeItem('participantToken');
+  }, []);
+
+  // AUTHENTICATION HEADERS
+  const getAuthHeaders = useCallback(() => {
+    if (!accessToken) {
+      throw new Error(
+        'You are not authenticated. Please log in again.'
+      );
+    }
+
+    return {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`
+    };
+  }, [accessToken]);
+
+  // UPDATE LOCAL EXCHANGE DATA
+  const updateExchanges = useCallback((updated) => {
+    setExchanges(updated);
+    saveExchanges(updated);
+  }, []);
+
+  // MAP LAMBDA RESPONSE
+  const mapExchange = useCallback((result) => ({
+    id: result.exchangeId,
+    groupName: result.name,
+    organizer: result.organizer,
+    budget: Number(result.budget),
+    date: result.exchangeDate,
+    code: result.code,
+    restrictedPairs: result.restrictedPairs || [],
+    assignments: null,
+    drawGenerated: Boolean(result.drawGenerated),
+    participants: result.participants || [],
+    myWishlist: result.myWishlist || [],
+    assignedTo: result.assignedTo || null,
+    assignedWishlist: result.assignedWishlist || []
+  }), []);
+
+  // SAVE PARTICIPANT SESSION
+  const saveParticipantSession = useCallback((exchangeId, name) => {
+    setCurrentParticipant(name);
+
+    localStorage.setItem(
+      'currentParticipant',
+      name
+    );
+
+    localStorage.setItem(
+      'activeExchangeId',
+      String(exchangeId)
+    );
+  }, []);
+
+  // RESTORE EXCHANGE AFTER REFRESH
+  useEffect(() => {
+    if (!auth.isAuthenticated || !accessToken) {
+      return;
+    }
+
+    const savedId = localStorage.getItem('activeExchangeId');
+
+    if (!savedId) {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function restoreExchange() {
+      try {
+        const response = await fetch(
+          `${API_URL}/exchanges/${encodeURIComponent(savedId)}`,
+          {
+            method: 'GET',
+            headers: getAuthHeaders()
+          }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            result.message || 'Unable to restore exchange.'
+          );
+        }
+
+        if (cancelled) return;
+
+        const restored = mapExchange(result);
+
+        setIsOrganizer(result.isOrganizer === true);
+        setActiveExchange(restored);
+
+        const existing = loadExchanges();
+
+        const updated = [
+          ...existing.filter(item => item.id !== restored.id),
+          restored
+        ];
+
+        updateExchanges(updated);
+
+      } catch (error) {
+        console.error(
+          'Exchange restoration failed:',
+          error
+        );
+      }
+    }
+
+    restoreExchange();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    auth.isAuthenticated,
+    accessToken,
+    getAuthHeaders,
+    mapExchange,
+    updateExchanges
+  ]);
+
+  // SAVE ACTIVE EXCHANGE ID
+  useEffect(() => {
+    if (activeExchange?.id) {
       localStorage.setItem(
         'activeExchangeId',
         String(activeExchange.id)
@@ -43,208 +175,220 @@ export function ExchangeProvider({ children }) {
     }
   }, [activeExchange]);
 
+  // SAVE CURRENT PARTICIPANT
   useEffect(() => {
     if (currentParticipant) {
-      localStorage.setItem('currentParticipant', currentParticipant);
+      localStorage.setItem(
+        'currentParticipant',
+        currentParticipant
+      );
+    } else {
+      localStorage.removeItem('currentParticipant');
     }
   }, [currentParticipant]);
 
-  useEffect(() => {
-    if (participantToken) {
-      localStorage.setItem('participantToken', participantToken);
-    } else {
-      localStorage.removeItem('participantToken');
-    }
-  }, [participantToken]);
-
-  function updateExchanges(updated) {
-    setExchanges(updated);
-    saveExchanges(updated);
-  }
-
-  function saveParticipantSession(exchangeId, name, token) {
-    setCurrentParticipant(name);
-    setParticipantToken(token);
-
-    localStorage.setItem('currentParticipant', name);
-    localStorage.setItem('participantToken', token);
-    localStorage.setItem('activeExchangeId', String(exchangeId));
-  }
-
+  // CREATE EXCHANGE
   async function createExchange(data) {
-    const response = await fetch(`${API_URL}/exchanges`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        name: data.groupName.trim(),
-        organizer: data.organizer.trim(),
-        budget: Number(data.budget),
-        exchangeDate: data.date
-      })
-    });
+    const response = await fetch(
+      `${API_URL}/exchanges`,
+      {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          name: data.groupName.trim(),
+          organizer: data.organizer.trim(),
+          budget: Number(data.budget),
+          exchangeDate: data.date,
+          restrictedPairs: data.restrictedPairs || []
+        })
+      }
+    );
 
     const result = await response.json();
 
     if (!response.ok) {
-      throw new Error(result.message || 'Failed to create exchange');
+      throw new Error(
+        result.message || 'Failed to create exchange.'
+      );
     }
 
-    if (!result.participantToken) {
-  throw new Error(
-    'Participant token was not returned by the API. Check your Lambda response.'
-  );
-  }
+    if (!result.exchangeId) {
+      throw new Error(
+        'Invalid response from the Lambda API.'
+      );
+    }
 
-    const saved = result.exchange;
-
-    const newExchange = {
-      id: saved.exchangeId,
-      groupName: saved.name,
-      organizer: saved.organizer,
-      budget: Number(saved.budget),
-      date: saved.exchangeDate,
-      code: saved.code,
-      restrictedPairs: saved.restrictedPairs || [],
-      assignments: null,
-      participants: saved.participants || []
-    };
+    const newExchange = mapExchange(result);
 
     updateExchanges([
-      ...exchanges.filter(item => item.id !== newExchange.id),
+      ...exchanges.filter(
+        item => item.id !== newExchange.id
+      ),
       newExchange
     ]);
 
     setActiveExchange(newExchange);
+    setIsOrganizer(true);
 
     saveParticipantSession(
       newExchange.id,
-      data.organizer.trim(),
-      result.participantToken
+      data.organizer.trim()
     );
 
     return newExchange;
   }
 
+  // JOIN EXCHANGE
   async function joinExchange(name, code) {
-    const response = await fetch(`${API_URL}/exchanges/join`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        name: name.trim(),
-        code: code.trim().toUpperCase()
-      })
-    });
+    try {
+      const response = await fetch(
+        `${API_URL}/exchanges/join`,
+        {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({
+            name: name.trim(),
+            code: code.trim().toUpperCase()
+          })
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        return {
+          success: false,
+          error: result.message || 'Unable to join the exchange.'
+        };
+      }
+
+      if (!result.exchangeId) {
+        return {
+          success: false,
+          error: 'Invalid response from the Lambda API.'
+        };
+      }
+
+      const joinedExchange = mapExchange(result);
+
+      updateExchanges([
+        ...exchanges.filter(
+          item => item.id !== joinedExchange.id
+        ),
+        joinedExchange
+      ]);
+
+      setActiveExchange(joinedExchange);
+      setIsOrganizer(result.isOrganizer === true);
+
+      saveParticipantSession(
+        joinedExchange.id,
+        name.trim()
+      );
+
+      return {
+        success: true,
+        exchange: joinedExchange
+      };
+
+    } catch (error) {
+      return {
+        success: false,
+        error: error.message || 'Unable to join the exchange.'
+      };
+    }
+  }
+
+  // GENERATE DRAW — ORGANIZER ONLY
+  async function generateDraw() {
+    if (!activeExchange?.id) {
+      throw new Error(
+        'Please select an exchange first.'
+      );
+    }
+
+    const response = await fetch(
+      `${API_URL}/exchanges/draw`,
+      {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          exchangeId: activeExchange.id
+        })
+      }
+    );
 
     const result = await response.json();
 
     if (!response.ok) {
-      return {
-        success: false,
-        error: result.message || 'Unable to join the exchange.'
-      };
+      throw new Error(
+        result.message || 'Unable to generate draw.'
+      );
     }
 
-    if (!result.participantToken) {
-  return {
-    success: false,
-    error: 'Participant token was not returned by the API. Check your Lambda response.'
-  };
-  }
-
-    const saved = result.exchange;
-
-    const joinedExchange = {
-      id: saved.exchangeId,
-      groupName: saved.name,
-      organizer: saved.organizer,
-      budget: Number(saved.budget),
-      date: saved.exchangeDate,
-      code: saved.code,
-      restrictedPairs: saved.restrictedPairs || [],
-      assignments: null,
-      participants: saved.participants || []
-    };
-
-    const updated = [
-      ...exchanges.filter(item => item.id !== joinedExchange.id),
-      joinedExchange
-    ];
-
-    updateExchanges(updated);
-    setActiveExchange(joinedExchange);
-
-    saveParticipantSession(
-      joinedExchange.id,
-      name.trim(),
-      result.participantToken
+    // Refresh exchange information after draw
+    const refreshResponse = await fetch(
+      `${API_URL}/exchanges/${encodeURIComponent(activeExchange.id)}`,
+      {
+        method: 'GET',
+        headers: getAuthHeaders()
+      }
     );
 
-    return {
-      success: true,
-      exchange: joinedExchange
-    };
+    const refreshed = await refreshResponse.json();
+
+    if (refreshResponse.ok && refreshed.exchangeId) {
+      const updatedExchange = mapExchange(refreshed);
+
+      setActiveExchange(updatedExchange);
+
+      updateExchanges([
+        ...exchanges.filter(
+          item => item.id !== updatedExchange.id
+        ),
+        updatedExchange
+      ]);
+
+      setIsOrganizer(refreshed.isOrganizer === true);
+    }
+
+    return result;
   }
 
+  // GET MY ASSIGNMENT
+  async function getMyAssignment(exchangeId = activeExchange?.id) {
+    if (!exchangeId) {
+      throw new Error(
+        'Please select an exchange first.'
+      );
+    }
 
-async function generateDraw() {
-  if (!activeExchange?.id || !participantToken) {
-    throw new Error('Exchange or participant token is missing.');
+    const response = await fetch(
+      `${API_URL}/exchanges/assignment`,
+      {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          exchangeId
+        })
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.message || 'Unable to retrieve your assignment.'
+      );
+    }
+
+    return result;
   }
 
-  const response = await fetch(`${API_URL}/exchanges/draw`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      exchangeId: activeExchange.id,
-      participantToken
-    })
-  });
-
-  const result = await response.json();
-
-  if (!response.ok) {
-    throw new Error(result.message || 'Unable to generate draw.');
-  }
-
-  return result;
-}
-
-async function getMyAssignment() {
-  if (!activeExchange?.id || !currentParticipant || !participantToken) {
-    throw new Error('Participant session is missing.');
-  }
-
-  const response = await fetch(`${API_URL}/exchanges/assignment`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      exchangeId: activeExchange.id,
-      participantName: currentParticipant,
-      participantToken
-    })
-  });
-
-  const result = await response.json();
-
-  if (!response.ok) {
-    throw new Error(result.message || 'Unable to load your assignment.');
-  }
-
-  return result;
-}
-
-
+  // LOGOUT PARTICIPANT SESSION
   function logoutParticipant() {
     setCurrentParticipant('');
-    setParticipantToken('');
+    setIsOrganizer(false);
 
     localStorage.removeItem('currentParticipant');
     localStorage.removeItem('participantToken');
@@ -253,19 +397,19 @@ async function getMyAssignment() {
   return (
     <ExchangeContext.Provider
       value={{
+        getAuthHeaders,
         exchanges,
         activeExchange,
         setActiveExchange,
         currentParticipant,
         setCurrentParticipant,
-        participantToken,
-        setParticipantToken,
         createExchange,
         joinExchange,
         updateExchanges,
         generateDraw,
         getMyAssignment,
-        logoutParticipant
+        logoutParticipant,
+        isOrganizer
       }}
     >
       {children}

@@ -3,12 +3,14 @@ import { useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useExchange } from '../context/ExchangeContext';
 
+const API_URL = 'https://q9oknrc444.execute-api.us-east-1.amazonaws.com';
+
 function SecretDraw() {
   const {
     activeExchange,
     exchanges,
-    updateExchanges,
-    setActiveExchange
+    generateDraw,
+    getAuthHeaders
   } = useExchange();
 
   const exchange = activeExchange || exchanges[exchanges.length - 1];
@@ -17,6 +19,10 @@ function SecretDraw() {
   const [person2, setPerson2] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [drawGenerated, setDrawGenerated] = useState(
+    exchange?.drawGenerated || false
+  );
 
   if (!exchange) {
     return <Navigate to="/create-exchange" replace />;
@@ -25,7 +31,7 @@ function SecretDraw() {
   const participants = exchange.participants || [];
   const restrictions = exchange.restrictedPairs || [];
 
-  function addRestriction(e) {
+  async function addRestriction(e) {
     e.preventDefault();
     setError('');
     setMessage('');
@@ -50,40 +56,18 @@ function SecretDraw() {
       return;
     }
 
-    const updatedExchange = {
-      ...exchange,
-      restrictedPairs: [...restrictions, [person1, person2]],
-      assignments: null
-    };
-
-    saveExchange(updatedExchange);
-    setPerson1('');
-    setPerson2('');
-    setMessage('Restricted pair added successfully.');
-  }
-
-  function saveExchange(updatedExchange) {
-    const updated = exchanges.map(item =>
-      item.id === exchange.id ? updatedExchange : item
+    setError(
+      'Restriction updates are not yet connected to the backend. Please do not rely on this restriction for the draw.'
     );
-
-    updateExchanges(updated);
-    setActiveExchange(updatedExchange);
   }
 
-  function removeRestriction(index) {
-    const updatedExchange = {
-      ...exchange,
-      restrictedPairs: restrictions.filter((_, i) => i !== index),
-      assignments: null
-    };
-
-    saveExchange(updatedExchange);
-    setMessage('Restriction removed.');
-    setError('');
+  async function removeRestriction(index) {
+    setError(
+      'Restriction updates are not yet connected to the backend.'
+    );
   }
 
-  function generateDraw() {
+  async function handleGenerateDraw() {
     setError('');
     setMessage('');
 
@@ -92,57 +76,52 @@ function SecretDraw() {
       return;
     }
 
-    const names = participants.map(person => person.name);
-    const blocked = new Set();
-
-    restrictions.forEach(([a, b]) => {
-      blocked.add(`${a}|${b}`);
-      blocked.add(`${b}|${a}`);
-    });
-
-    const assignments = {};
-    const used = new Set();
-
-    function assign(index) {
-      if (index === names.length) return true;
-
-      const giver = names[index];
-
-      const choices = names
-        .filter(name =>
-          name !== giver &&
-          !used.has(name) &&
-          !blocked.has(`${giver}|${name}`)
-        )
-        .sort(() => Math.random() - 0.5);
-
-      for (const receiver of choices) {
-        assignments[giver] = receiver;
-        used.add(receiver);
-
-        if (assign(index + 1)) return true;
-
-        delete assignments[giver];
-        used.delete(receiver);
-      }
-
-      return false;
-    }
-
-    if (!assign(0)) {
-      setError(
-        'No valid draw is possible with these restrictions. Remove a restriction and try again.'
-      );
+    if (drawGenerated || exchange.drawGenerated) {
+      setError('The draw has already been generated.');
       return;
     }
 
-    const updatedExchange = {
-      ...exchange,
-      assignments
-    };
+    try {
+      setLoading(true);
 
-    saveExchange(updatedExchange);
-    setMessage('Secret Santa draw generated successfully!');
+      // Send the draw request to AWS Lambda.
+      const result = await generateDraw();
+
+      setMessage(
+        result.message || 'Draw generation request completed.'
+      );
+
+      // Verify that AWS saved the draw.
+      const response = await fetch(
+        `${API_URL}/exchanges/${encodeURIComponent(exchange.id)}`,
+        {
+          method: 'GET',
+          headers: getAuthHeaders()
+        }
+      );
+
+      const refreshed = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          refreshed.message || 'Unable to verify the draw.'
+        );
+      }
+
+      if (refreshed.drawGenerated !== true) {
+        throw new Error(
+          'AWS has not confirmed that the draw was saved.'
+        );
+      }
+
+      setDrawGenerated(true);
+      setMessage('Secret Santa draw generated and saved successfully!');
+    } catch (err) {
+      setMessage('');
+      setError(err.message || 'Unable to generate the draw.');
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -165,25 +144,35 @@ function SecretDraw() {
         <p>Select two people who must not be assigned to each other.</p>
 
         <form onSubmit={addRestriction} className="restriction-form">
-          <select value={person1} onChange={e => setPerson1(e.target.value)}>
+          <select
+            value={person1}
+            onChange={e => setPerson1(e.target.value)}
+          >
             <option value="">Select first person</option>
-            {participants.map(person => (
-              <option key={person.name} value={person.name}>
+            {participants.map((person, index) => (
+              <option key={index} value={person.name}>
                 {person.name}
               </option>
             ))}
           </select>
 
-          <select value={person2} onChange={e => setPerson2(e.target.value)}>
+          <select
+            value={person2}
+            onChange={e => setPerson2(e.target.value)}
+          >
             <option value="">Select second person</option>
-            {participants.map(person => (
-              <option key={person.name} value={person.name}>
+            {participants.map((person, index) => (
+              <option key={index} value={person.name}>
                 {person.name}
               </option>
             ))}
           </select>
 
-          <button type="submit" className="primary-button">
+          <button
+            type="submit"
+            className="primary-button"
+            disabled={drawGenerated || loading}
+          >
             + Add Restriction
           </button>
         </form>
@@ -193,20 +182,27 @@ function SecretDraw() {
             {restrictions.map((pair, index) => (
               <div className="restriction-item" key={index}>
                 <span>{pair[0]} ↔ {pair[1]}</span>
-                <button onClick={() => removeRestriction(index)}>
+                <button
+                  type="button"
+                  onClick={() => removeRestriction(index)}
+                  disabled={drawGenerated || loading}
+                >
                   Remove
                 </button>
               </div>
             ))}
           </div>
         ) : (
-          <p className="draw-muted">No restricted pairs added yet.</p>
+          <p className="draw-muted">
+            No restricted pairs added yet.
+          </p>
         )}
       </section>
 
       <section className="draw-card draw-action-card">
         <div className="form-emoji">🎁</div>
         <h2>Ready to draw?</h2>
+
         <p>
           Participants: <strong>{participants.length}</strong>
         </p>
@@ -214,22 +210,31 @@ function SecretDraw() {
         <button
           type="button"
           className="primary-button full-button"
-          onClick={generateDraw}
+          onClick={handleGenerateDraw}
+          disabled={loading || drawGenerated || exchange.drawGenerated}
         >
-          Generate Secret Santa Draw
+          {loading
+            ? 'Generating...'
+            : drawGenerated || exchange.drawGenerated
+              ? 'Draw Already Generated'
+              : 'Generate Secret Santa Draw'}
         </button>
 
         {error && <p className="error-message">{error}</p>}
         {message && <p className="draw-success">{message}</p>}
 
-        {exchange.assignments && (
+        {(drawGenerated || exchange.drawGenerated) && (
           <div className="draw-generated">
             <h3>✓ Draw generated</h3>
             <p>
-              Your assignments have been saved. Each participant should
-              view only their own assignment.
+              Your assignments have been saved securely.
+              Each participant can view only their own assignment.
             </p>
-            <Link to="/my-assignment" className="primary-button full-button">
+
+            <Link
+              to="/my-assignment"
+              className="primary-button full-button"
+            >
               View My Assignment →
             </Link>
           </div>

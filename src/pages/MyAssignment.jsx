@@ -11,7 +11,8 @@ function MyAssignment() {
     getMyAssignment
   } = useExchange();
 
-  const exchange = activeExchange || exchanges[exchanges.length - 1];
+  const exchange =
+    activeExchange || exchanges[exchanges.length - 1];
 
   const [receiver, setReceiver] = useState('');
   const [loading, setLoading] = useState(true);
@@ -21,20 +22,26 @@ function MyAssignment() {
     let cancelled = false;
 
     async function loadAssignment() {
-      if (!exchange || !currentParticipant) {
+      setLoading(true);
+      setError('');
+      setReceiver('');
+
+      if (!exchange?.id || !currentParticipant) {
         setLoading(false);
         return;
       }
 
       try {
-        const result = await getMyAssignment();
+        const result = await getMyAssignment(exchange.id);
 
         if (!cancelled) {
-          setReceiver(result.assignedTo);
+          setReceiver(result?.assignedTo || '');
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err.message || 'Unable to load your assignment.');
+          setError(
+            err.message || 'Unable to load your assignment.'
+          );
         }
       } finally {
         if (!cancelled) {
@@ -48,13 +55,14 @@ function MyAssignment() {
     return () => {
       cancelled = true;
     };
-  }, [exchange?.id, currentParticipant, getMyAssignment]);
+  }, [exchange?.id, currentParticipant]);
 
   if (!exchange) {
     return <Navigate to="/create-exchange" replace />;
   }
 
-  const participantName = currentParticipant || exchange.organizer;
+  const participantName =
+    currentParticipant || exchange.organizer;
 
   return (
     <main className="assignment-page">
@@ -102,20 +110,22 @@ function MyAssignment() {
         ) : (
           <div className="assignment-empty">
             <span>🎁</span>
-            <h2>Not yet!</h2>
+            <h2>Assignment unavailable</h2>
             <p>
-              The organizer hasn't generated the Secret Santa draw yet.
+              No assignment was returned. Please check whether
+              the organizer generated the draw.
             </p>
-            <Link to="/secret-draw" className="primary-button">
-              Go to Secret Draw
-            </Link>
           </div>
         )}
 
         <div className="assignment-details">
-          <p>🎄 Exchange: {exchange.groupName}</p>
+          <p>
+            🎄 Exchange: {exchange.groupName || exchange.name}
+          </p>
           <p>💰 Gift Budget: ₹{exchange.budget}</p>
-          <p>📅 Exchange Date: {exchange.date}</p>
+          <p>
+            📅 Exchange Date: {exchange.date || exchange.exchangeDate}
+          </p>
         </div>
       </div>
     </main>

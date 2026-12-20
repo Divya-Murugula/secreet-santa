@@ -11,12 +11,14 @@ function Wishlist() {
     exchanges,
     currentParticipant,
     updateExchanges,
-    setActiveExchange
+    setActiveExchange,
+    getAuthHeaders
   } = useExchange();
 
   const exchange = activeExchange || exchanges[exchanges.length - 1];
 
   const [serverExchange, setServerExchange] = useState(null);
+  const [myWishlist, setMyWishlist] = useState([]);
   const [gift, setGift] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -32,8 +34,15 @@ function Wishlist() {
 
     async function fetchExchange() {
       try {
+        setLoading(true);
+        setError('');
+
         const response = await fetch(
-          `${API_URL}/exchanges/${exchange.id}`
+          `${API_URL}/exchanges/${encodeURIComponent(exchange.id)}`,
+          {
+            method: 'GET',
+            headers: getAuthHeaders()
+          }
         );
 
         const result = await response.json();
@@ -50,16 +59,20 @@ function Wishlist() {
           date: result.exchangeDate,
           code: result.code,
           restrictedPairs: result.restrictedPairs || [],
-          assignments: result.assignments || null,
+          assignments: null,
+          drawGenerated: Boolean(result.drawGenerated),
           participants: result.participants || []
         };
 
         if (!cancelled) {
           setServerExchange(saved);
+          setMyWishlist(result.myWishlist || []);
+
           updateExchanges([
             ...exchanges.filter(item => item.id !== saved.id),
             saved
           ]);
+
           setActiveExchange(saved);
         }
       } catch (err) {
@@ -78,7 +91,7 @@ function Wishlist() {
     return () => {
       cancelled = true;
     };
-  }, [exchange?.id]);
+  }, [exchange?.id, getAuthHeaders, updateExchanges, setActiveExchange]);
 
   if (!exchange) {
     return <Navigate to="/create-exchange" replace />;
@@ -86,17 +99,12 @@ function Wishlist() {
 
   const activeExchangeData = serverExchange || exchange;
 
-  const participantName = activeExchangeData.participants?.some(
-    person => person.name === currentParticipant
-  )
-    ? currentParticipant
-    : activeExchangeData.organizer;
-
   const participant = activeExchangeData.participants?.find(
-    person => person.name === participantName
+    person => person.name === currentParticipant
   );
 
-  const wishlist = participant?.wishlist || [];
+  const participantName =
+    participant?.name || activeExchangeData.organizer;
 
   async function saveWishlist(updatedWishlist) {
     setSaving(true);
@@ -107,12 +115,9 @@ function Wishlist() {
         `${API_URL}/exchanges/wishlist`,
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
+          headers: getAuthHeaders(),
           body: JSON.stringify({
             exchangeId: activeExchangeData.id,
-            participantName,
             wishlist: updatedWishlist
           })
         }
@@ -124,24 +129,7 @@ function Wishlist() {
         throw new Error(result.message || 'Unable to save wishlist');
       }
 
-      const saved = {
-        id: result.exchange.exchangeId,
-        groupName: result.exchange.name,
-        organizer: result.exchange.organizer,
-        budget: Number(result.exchange.budget),
-        date: result.exchange.exchangeDate,
-        code: result.exchange.code,
-        restrictedPairs: result.exchange.restrictedPairs || [],
-        assignments: result.exchange.assignments || null,
-        participants: result.exchange.participants || []
-      };
-
-      setServerExchange(saved);
-      updateExchanges([
-        ...exchanges.filter(item => item.id !== saved.id),
-        saved
-      ]);
-      setActiveExchange(saved);
+      setMyWishlist(updatedWishlist);
 
       return true;
     } catch (err) {
@@ -159,7 +147,7 @@ function Wishlist() {
 
     if (!newGift || saving) return;
 
-    const success = await saveWishlist([...wishlist, newGift]);
+    const success = await saveWishlist([...myWishlist, newGift]);
 
     if (success) {
       setGift('');
@@ -169,7 +157,7 @@ function Wishlist() {
   async function removeGift(index) {
     if (saving) return;
 
-    const updatedWishlist = wishlist.filter(
+    const updatedWishlist = myWishlist.filter(
       (_, i) => i !== index
     );
 
@@ -180,6 +168,16 @@ function Wishlist() {
     return (
       <main className="wishlist-page">
         <h2>Loading your wishlist...</h2>
+      </main>
+    );
+  }
+
+  if (error && !serverExchange) {
+    return (
+      <main className="wishlist-page">
+        <h2>Unable to load wishlist</h2>
+        <p className="error-message">{error}</p>
+        <Link to="/dashboard">Back to Dashboard</Link>
       </main>
     );
   }
@@ -239,10 +237,10 @@ function Wishlist() {
 
         <div className="wishlist-list-heading">
           <h2>My Gift Ideas</h2>
-          <span>{wishlist.length} items</span>
+          <span>{myWishlist.length} items</span>
         </div>
 
-        {wishlist.length === 0 ? (
+        {myWishlist.length === 0 ? (
           <div className="wishlist-empty">
             <span>🎁</span>
             <h3>Your wishlist is empty</h3>
@@ -250,7 +248,7 @@ function Wishlist() {
           </div>
         ) : (
           <div className="wishlist-items">
-            {wishlist.map((item, index) => (
+            {myWishlist.map((item, index) => (
               <div className="wishlist-item" key={`${item}-${index}`}>
                 <span>🎁</span>
                 <p>{item}</p>
